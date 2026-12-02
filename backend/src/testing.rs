@@ -12,6 +12,8 @@ pub fn configure() -> ApplicationBuilder {
         .with_envs([
             ("APP_ENV", "testing"),
             ("APP_DEBUG", "true"),
+            ("DATABASE_URL", "sqlite://storage/app/testing.sqlite?mode=rwc"),
+            ("DB_CONNECTION", "sqlite"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
