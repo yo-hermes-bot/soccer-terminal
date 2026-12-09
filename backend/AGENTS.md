@@ -2,6 +2,10 @@
 
 This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
 
+## Replying to Human
+
+I lose my concentration quickly. So instead of paragraphs, give me bullet points and make them very concise. Avoid Verbosity.
+
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
