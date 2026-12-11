@@ -17,6 +17,9 @@ async fn get_json(base: &str, path: &str, query: Value) -> Result<Value, VenueEr
         .get(path)
         .query(query)
         .accept_json()
+        // NOTE: no manual Accept-Encoding — Gamma 406s large pages without gzip,
+        // but a forced gzip header bypasses client decompression. `limit=20`
+        // on /events (below) stays under that threshold and returns plain JSON.
         .timeout(10.seconds())
         .ensure_successful()
         .await?;
@@ -109,7 +112,7 @@ async fn soccer_token_ids() -> std::collections::HashSet<String> {
     match get_json(
         &cfg.polymarket_gamma_url,
         "/events",
-        json!({ "tag_slug": "soccer", "active": true, "closed": false, "limit": 100 }),
+        json!({ "tag_slug": "soccer", "active": true, "closed": false, "limit": 20 }),
     )
     .await
     {
@@ -132,7 +135,7 @@ impl Venue for Polymarket {
             let events = get_json(
                 &cfg.polymarket_gamma_url,
                 "/events",
-                json!({ "tag_slug": "soccer", "active": true, "closed": false, "limit": 100 }),
+                json!({ "tag_slug": "soccer", "active": true, "closed": false, "limit": 20 }),
             )
             .await?;
             Ok(parse_markets(&events))
