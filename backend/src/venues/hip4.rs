@@ -45,6 +45,15 @@ fn is_soccer_sport(sport: &str) -> bool {
     sport.contains("soccer") || sport.contains("football")
 }
 
+/// Match titles are `A v B`; participant-less questions (e.g. tournament
+/// winner) fall back to the competition name instead of `? v ?`.
+fn pipe_title(fields: &HashMap<String, String>) -> String {
+    match (fields.get("participantA"), fields.get("participantB")) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a} v {b}"),
+        _ => fields.get("competition").cloned().unwrap_or_else(|| "? v ?".into()),
+    }
+}
+
 fn parse_pipe(description: &str) -> HashMap<String, String> {
     description
         .split('|')
@@ -134,9 +143,9 @@ fn parse_settled_outcome(value: &Value, outcome_id: u64) -> Option<SettledOutcom
         .trim_start_matches("template:")
         .to_string();
     let fields = parse_pipe(question["description"].as_str().unwrap_or_default());
-    let title = match (fields.get("participantA"), fields.get("participantB")) {
-        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a} v {b}"),
-        _ => format!("HIP-4 outcome #{outcome_id}"),
+    let title = match pipe_title(&fields).as_str() {
+        "? v ?" => format!("HIP-4 outcome #{outcome_id}"),
+        title => title.to_string(),
     };
     let is_soccer = fields.get("sport").is_some_and(|s| is_soccer_sport(s));
     Some(SettledOutcome {
@@ -196,11 +205,7 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
         if !fields.get("sport").is_some_and(|s| is_soccer_sport(s)) {
             continue;
         }
-        let title = format!(
-            "{} v {}",
-            fields.get("participantA").map(String::as_str).unwrap_or("?"),
-            fields.get("participantB").map(String::as_str).unwrap_or("?")
-        );
+        let title = pipe_title(&fields);
         let named: Vec<NamedOutcome> = question["namedOutcomes"]
             .as_array()
             .cloned()
@@ -250,11 +255,7 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
         if !fields.get("sport").is_some_and(|s| is_soccer_sport(s)) {
             continue;
         }
-        let title = format!(
-            "{} v {}",
-            fields.get("participantA").map(String::as_str).unwrap_or("?"),
-            fields.get("participantB").map(String::as_str).unwrap_or("?")
-        );
+        let title = pipe_title(&fields);
         let side_label = |index: usize, fallback_key: &str| {
             row["sideSpecs"][index]["name"]
                 .as_str()
@@ -542,6 +543,25 @@ mod tests {
         assert_eq!(index.markets.len(), 1);
         assert_eq!(index.markets[0].title, "Aston Villa v Everton");
         assert!(index.soccer_outcomes.contains(&70000));
+    }
+
+    #[test]
+    fn tournament_winner_question_title_falls_back_to_competition() {
+        let meta = json!({
+            "outcomes": [
+                {"outcome": 1474, "name": "template:sportsTournamentParticipant", "description": "participant:Manchester City", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]}
+            ],
+            "questions": [
+                {"question": 198, "fallbackOutcome": 1472, "namedOutcomes": [1474],
+                 "description": "competition:English Premier League|sport:football/soccer"}
+            ]
+        });
+        let index = build_index(&meta, &HashMap::new());
+        assert_eq!(index.markets.len(), 1);
+        assert_eq!(index.markets[0].title, "English Premier League");
+        assert_eq!(index.labels[&1474].0, "English Premier League");
+        assert_eq!(index.labels[&1474].1, "Manchester City");
+        assert!(index.soccer_outcomes.contains(&1474));
     }
 
     #[test]
