@@ -1,6 +1,6 @@
 # 002 — Fix trades page (PM proxy wallet, closed-market soccer flags, HIP-4 settled metadata)
 
-Status: in progress · Branch: `spec/002-fix-trades` (based on `spec/001-soccer-terminal`, stacked PR — app not yet on `main`) · Issue: https://github.com/yo-hermes-bot/soccer-terminal/issues/2
+Status: done · Branch: `spec/002-fix-trades` (based on `spec/001-soccer-terminal`, stacked PR — app not yet on `main`) · Issue: https://github.com/yo-hermes-bot/soccer-terminal/issues/2 · Commits: `a546893`, `2eff588`, `dd0d399`, `7826467`, `055803a`
 
 ## Goal
 
