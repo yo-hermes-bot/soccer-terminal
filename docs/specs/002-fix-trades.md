@@ -27,7 +27,7 @@ Acceptance (default wallet `0xD05A…51c1`, live):
   - Paginate `/v2/trades` with `next_cursor` until `has_more == false`, cap 500 rows (stop silently at cap).
   - Check `taker_only=false` vs default row count live; keep default unless maker rows are being lost — record finding in a code comment only if non-obvious.
   - Tests: feature fake asserts trades fetched with proxy wallet; pagination follows cursor.
-- [ ] T2 Polymarket soccer classification for closed markets — commit: _pending_
+- [x] T2 Polymarket soccer classification for closed markets — commit: `2eff588`
   - Fast path unchanged: active soccer `token_id`s.
   - For trade/position rows not in fast path: group by `event_slug`, fetch Gamma `/events?slug=<slug>` (cap distinct lookups at 50), `isSoccer = tags[].slug contains "soccer"`.
   - Lookup failure for one slug → `isSoccer=false` for those rows (never fail the venue).
