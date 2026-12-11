@@ -24,5 +24,7 @@ CLOB book keyed by `token_id`; HIP-4 = `outcomeMeta` questions/outcomes +
 - HIP-4 historical fills for settled outcomes can't be proven soccer from live
   `outcomeMeta` (settled rows are dropped) → `isSoccer` reflects *current* meta;
   UI discloses this instead of silently dropping history.
+  Superseded by ADR 002 for trade history: settled fills are enriched via
+  `settledOutcome`; the `isSoccer=false` fallback applies only when that lookup fails.
 - Live book = 2s REST polling (PM CLOB `GET /book`, HL `l2Book`); WS is a
   drop-in replacement behind the same `order_book()` trait method.

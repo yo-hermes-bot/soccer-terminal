@@ -40,6 +40,20 @@ pub(crate) fn decode_coin(coin: &str) -> Option<(u64, u64)> {
     }
 }
 
+fn is_soccer_sport(sport: &str) -> bool {
+    let sport = sport.to_lowercase();
+    sport.contains("soccer") || sport.contains("football")
+}
+
+/// Match titles are `A v B`; participant-less questions (e.g. tournament
+/// winner) fall back to the competition name instead of `? v ?`.
+fn pipe_title(fields: &HashMap<String, String>) -> String {
+    match (fields.get("participantA"), fields.get("participantB")) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a} v {b}"),
+        _ => fields.get("competition").cloned().unwrap_or_else(|| "? v ?".into()),
+    }
+}
+
 fn parse_pipe(description: &str) -> HashMap<String, String> {
     description
         .split('|')
@@ -91,6 +105,87 @@ fn outcome_label(row: &Value) -> String {
         .to_string()
 }
 
+struct SettledOutcome {
+    title: String,
+    label0: String,
+    label1: String,
+    is_soccer: bool,
+}
+
+fn parse_settled_outcome(value: &Value, outcome_id: u64) -> Option<SettledOutcome> {
+    if value.is_null() {
+        return None;
+    }
+    let spec = &value["spec"];
+    let question = &value["question"];
+    if spec.is_null() && question.is_null() {
+        return None;
+    }
+    let description = spec["description"].as_str().unwrap_or_default();
+    let spec_name = spec["name"].as_str().unwrap_or_default();
+    let question_name = question["name"].as_str().unwrap_or_default();
+    let label0 = if let Some(participant) = description.strip_prefix("participant:") {
+        participant.to_string()
+    } else if description.is_empty()
+        && (spec_name.to_lowercase().contains("draw") || question_name.to_lowercase().contains("sportscontestdraw"))
+    {
+        "Draw".into()
+    } else {
+        spec["sideSpecs"][0]["name"]
+            .as_str()
+            .unwrap_or("Yes")
+            .trim_start_matches("template:")
+            .to_string()
+    };
+    let label1 = spec["sideSpecs"][1]["name"]
+        .as_str()
+        .unwrap_or("No")
+        .trim_start_matches("template:")
+        .to_string();
+    let fields = parse_pipe(question["description"].as_str().unwrap_or_default());
+    let title = match pipe_title(&fields).as_str() {
+        "? v ?" => format!("HIP-4 outcome #{outcome_id}"),
+        title => title.to_string(),
+    };
+    let is_soccer = fields.get("sport").is_some_and(|s| is_soccer_sport(s));
+    Some(SettledOutcome {
+        title,
+        label0,
+        label1,
+        is_soccer,
+    })
+}
+
+async fn enrich_settled_outcomes(index: &mut SoccerIndex, fills: &[Value]) {
+    let mut missing: Vec<u64> = Vec::new();
+    for fill in fills {
+        if fill["dir"].as_str() == Some("Settlement") {
+            continue;
+        }
+        let coin = fill["coin"].as_str().unwrap_or_default();
+        let Some((outcome, _side)) = decode_coin(coin) else {
+            continue;
+        };
+        if !index.labels.contains_key(&outcome) && !missing.contains(&outcome) {
+            missing.push(outcome);
+        }
+    }
+    for outcome in missing.iter().take(50) {
+        let Ok(settled) = info(json!({ "type": "settledOutcome", "outcome": outcome })).await else {
+            continue;
+        };
+        let Some(parsed) = parse_settled_outcome(&settled, *outcome) else {
+            continue;
+        };
+        index
+            .labels
+            .insert(*outcome, (parsed.title, parsed.label0, parsed.label1));
+        if parsed.is_soccer {
+            index.soccer_outcomes.insert(*outcome);
+        }
+    }
+}
+
 fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
     let outcomes: HashMap<u64, Value> = meta["outcomes"]
         .as_array()
@@ -107,14 +202,10 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
 
     for question in meta["questions"].as_array().cloned().unwrap_or_default() {
         let fields = parse_pipe(question["description"].as_str().unwrap_or_default());
-        if fields.get("sport").map(|s| s.to_lowercase()).as_deref() != Some("soccer") {
+        if !fields.get("sport").is_some_and(|s| is_soccer_sport(s)) {
             continue;
         }
-        let title = format!(
-            "{} v {}",
-            fields.get("participantA").map(String::as_str).unwrap_or("?"),
-            fields.get("participantB").map(String::as_str).unwrap_or("?")
-        );
+        let title = pipe_title(&fields);
         let named: Vec<NamedOutcome> = question["namedOutcomes"]
             .as_array()
             .cloned()
@@ -161,14 +252,10 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
             continue;
         }
         let fields = parse_pipe(row["description"].as_str().unwrap_or_default());
-        if fields.get("sport").map(|s| s.to_lowercase()).as_deref() != Some("soccer") {
+        if !fields.get("sport").is_some_and(|s| is_soccer_sport(s)) {
             continue;
         }
-        let title = format!(
-            "{} v {}",
-            fields.get("participantA").map(String::as_str).unwrap_or("?"),
-            fields.get("participantB").map(String::as_str).unwrap_or("?")
-        );
+        let title = pipe_title(&fields);
         let side_label = |index: usize, fallback_key: &str| {
             row["sideSpecs"][index]["name"]
                 .as_str()
@@ -349,9 +436,14 @@ impl Venue for Hip4 {
         Box::pin(async move {
             let address = ensure_valid_address(address)?;
             let fills = info(json!({ "type": "userFills", "user": address })).await?;
-            let index = soccer_index().await?;
+            let mut index = soccer_index().await?;
+            let fills = fills.as_array().cloned().unwrap_or_default();
+            enrich_settled_outcomes(&mut index, &fills).await;
             let mut trades = Vec::new();
-            for fill in fills.as_array().cloned().unwrap_or_default() {
+            for fill in fills {
+                if fill["dir"].as_str() == Some("Settlement") {
+                    continue;
+                }
                 let coin = fill["coin"].as_str().unwrap_or_default();
                 let Some((outcome, side)) = decode_coin(coin) else {
                     continue;
@@ -408,7 +500,7 @@ mod tests {
                 {"outcome": 66100, "name": "template:sportsContestParticipant2", "description": "participant:Sunderland", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
                 {"outcome": 66101, "name": "template:sportsContestDraw2", "description": "", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
                 {"outcome": 66102, "name": "template:sportsContestParticipant2", "description": "participant:Nottingham Forest", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
-                {"outcome": 999, "name": "template:sportsContestWinner", "description": "competition:NFL|participantA:A|participantB:B|sport:Football", "sideSpecs": [{"name": "A"}, {"name": "B"}]}
+                {"outcome": 999, "name": "template:sportsContestWinner", "description": "competition:NFL|participantA:A|participantB:B|sport:Tennis", "sideSpecs": [{"name": "A"}, {"name": "B"}]}
             ],
             "questions": [
                 {"question": 822, "fallbackOutcome": 66099, "namedOutcomes": [66100, 66101, 66102],
@@ -423,5 +515,101 @@ mod tests {
         assert_eq!(index.markets[0].ends_at.as_deref(), Some("2026-12-13T14:00:00Z"));
         assert!(index.soccer_outcomes.contains(&66101));
         assert!(!index.soccer_outcomes.contains(&999));
+    }
+
+    #[test]
+    fn sport_matcher_covers_soccer_variants() {
+        assert!(is_soccer_sport("Soccer"));
+        assert!(is_soccer_sport("football/soccer"));
+        assert!(is_soccer_sport("Football"));
+        assert!(is_soccer_sport("soccer"));
+        assert!(!is_soccer_sport("Basketball"));
+        assert!(!is_soccer_sport(""));
+    }
+
+    #[test]
+    fn football_soccer_question_becomes_market() {
+        let meta = json!({
+            "outcomes": [
+                {"outcome": 70000, "name": "template:sportsContestParticipant2", "description": "participant:Aston Villa", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
+                {"outcome": 70001, "name": "template:sportsContestParticipant2", "description": "participant:Everton", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]}
+            ],
+            "questions": [
+                {"question": 198, "fallbackOutcome": 69999, "namedOutcomes": [70000, 70001],
+                 "description": "competition:English Premier League|participantA:Aston Villa|participantB:Everton|sport:football/soccer"}
+            ]
+        });
+        let index = build_index(&meta, &HashMap::new());
+        assert_eq!(index.markets.len(), 1);
+        assert_eq!(index.markets[0].title, "Aston Villa v Everton");
+        assert!(index.soccer_outcomes.contains(&70000));
+    }
+
+    #[test]
+    fn tournament_winner_question_title_falls_back_to_competition() {
+        let meta = json!({
+            "outcomes": [
+                {"outcome": 1474, "name": "template:sportsTournamentParticipant", "description": "participant:Manchester City", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]}
+            ],
+            "questions": [
+                {"question": 198, "fallbackOutcome": 1472, "namedOutcomes": [1474],
+                 "description": "competition:English Premier League|sport:football/soccer"}
+            ]
+        });
+        let index = build_index(&meta, &HashMap::new());
+        assert_eq!(index.markets.len(), 1);
+        assert_eq!(index.markets[0].title, "English Premier League");
+        assert_eq!(index.labels[&1474].0, "English Premier League");
+        assert_eq!(index.labels[&1474].1, "Manchester City");
+        assert!(index.soccer_outcomes.contains(&1474));
+    }
+
+    #[test]
+    fn settled_participant_outcome_derives_label_title_and_soccer() {
+        let settled = json!({
+            "spec": {"description": "participant:Everton", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
+            "question": {
+                "name": "template:sportsContestResult",
+                "description": "competition:English Premier League|participantA:Aston Villa|participantB:Everton|sport:Soccer"
+            }
+        });
+        let parsed = parse_settled_outcome(&settled, 51862).unwrap();
+        assert_eq!(parsed.label0, "Everton");
+        assert_eq!(parsed.label1, "No");
+        assert_eq!(parsed.title, "Aston Villa v Everton");
+        assert!(parsed.is_soccer);
+    }
+
+    #[test]
+    fn settled_draw_outcome_labels_draw() {
+        let settled = json!({
+            "spec": {"name": "template:sportsContestDraw", "description": "", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
+            "question": {
+                "name": "template:sportsContestResult",
+                "description": "competition:English Premier League|participantA:Aston Villa|participantB:Everton|sport:Soccer"
+            }
+        });
+        let parsed = parse_settled_outcome(&settled, 51863).unwrap();
+        assert_eq!(parsed.label0, "Draw");
+        assert_eq!(parsed.title, "Aston Villa v Everton");
+        assert!(parsed.is_soccer);
+    }
+
+    #[test]
+    fn settled_outcome_falls_back_to_side_spec_name_and_bare_title() {
+        let settled = json!({
+            "spec": {"description": "", "sideSpecs": [{"name": "Custom"}, {"name": "Other"}]},
+            "question": {"name": "template:sportsContestResult", "description": "sport:Soccer"}
+        });
+        let parsed = parse_settled_outcome(&settled, 51864).unwrap();
+        assert_eq!(parsed.label0, "Custom");
+        assert_eq!(parsed.label1, "Other");
+        assert_eq!(parsed.title, "HIP-4 outcome #51864");
+        assert!(parsed.is_soccer);
+    }
+
+    #[test]
+    fn settled_outcome_null_is_none() {
+        assert!(parse_settled_outcome(&json!(null), 51862).is_none());
     }
 }

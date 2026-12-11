@@ -30,15 +30,18 @@ Default wallet: `0xD05A1A9E7a0Db557e45803E76449D02e9DAF51c1` (`DEFAULT_WALLET` e
 - Polymarket Data API **v1 retired** → use `https://data-api.polymarket.com/v2/...`
   (`data` + `pagination` envelope). Gamma: `gamma-api.polymarket.com/events?tag_slug=soccer`.
   CLOB book: `clob.polymarket.com/book?token_id=...`.
-  Sample wallet returns **empty** PM positions/trades on v2 (proxy-wallet keying) —
-  UI must say so, not fake data.
+  Sample wallet returned **empty** PM positions/trades on v2 when queried by signer
+  EOA (proxy-wallet keying) — superseded by ADR 002: resolve `proxyWallet` via Gamma
+  `/public-profile` and query it; closed markets classified via Gamma `/events?slug=` tags.
 - HIP-4: `POST api.hyperliquid.xyz/info` `{"type":"outcomeMeta"}` → soccer =
   `questions[]` whose pipe-description has `sport:Soccer`; named outcomes map to
   participant labels. Coin encoding `#(10*outcome+side)`, balance token `+<encoding>`.
   Book: `{"type":"l2Book","coin":"#661000"}`. Positions = `spotClearinghouseState`
   (`+encoding` balances > 0). History = `userFills`, keep `#` coins only.
-  Settled outcomes drop from `outcomeMeta`, so settled fills cannot be
-  re-classified as soccer — flagged `isSoccer=false` with a UI note (see ADR 001).
+  Settled outcomes drop from `outcomeMeta` — superseded by ADR 002 for trade history:
+  fills missing from live meta are enriched via `settledOutcome` (title/label/`sport`
+  pipe fields; `soccer`|`football` matcher, case-insensitive) and `Settlement` fills
+  are excluded; `isSoccer=false` + `HIP-4 outcome #<id>` fallback only if that lookup fails.
 
 ## Venue template (adding a venue)
 
