@@ -3,6 +3,7 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 const DEFAULT_WALLET: &str = "0xD05A1A9E7a0Db557e45803E76449D02e9DAF51c1";
+const PROXY_WALLET: &str = "0x7940be40cb4fa58adf710983e90c20fb405b77b6";
 
 fn gamma_events() -> serde_json::Value {
     json!([{
@@ -97,6 +98,108 @@ async fn trades_page_keeps_only_hip4_outcome_fills(app: Application) {
 }
 
 #[laravel::test]
+async fn trades_page_fetches_polymarket_trades_with_proxy_wallet(app: Application) {
+    let http = client::fake()
+        .with("*gamma-api.polymarket.com/events*", gamma_events())
+        .with(
+            "*gamma-api.polymarket.com/public-profile*",
+            json!({ "proxyWallet": PROXY_WALLET }),
+        )
+        .with("*data-api.polymarket.com/v2/trades*", |request: &Request| {
+            let data = if request.url().to_string().contains(&format!("user={PROXY_WALLET}")) {
+                vec![polymarket_trade("Arsenal vs Chelsea?", 1796993000)]
+            } else {
+                vec![]
+            };
+            json!({
+                "data": data,
+                "pagination": {"limit": 100, "offset": 0, "has_more": false, "next_cursor": null}
+            })
+        })
+        .with("*api.hyperliquid.xyz/info*", hyperliquid)
+        .prevent_stray_requests();
+
+    app.get(format!("/trades?address={DEFAULT_WALLET}"))
+        .await
+        .assert_inertia()
+        .component("Terminal/Trades")
+        .has_count("trades", 2)
+        .etc();
+
+    http.assert_sent(|request| {
+        let url = request.url().to_string();
+        url.contains("/v2/trades") && url.contains(&format!("user={PROXY_WALLET}"))
+    });
+}
+
+#[laravel::test]
+async fn trades_page_follows_pagination_cursor(app: Application) {
+    let http = client::fake()
+        .with("*gamma-api.polymarket.com/events*", gamma_events())
+        .with(
+            "*gamma-api.polymarket.com/public-profile*",
+            json!({ "proxyWallet": PROXY_WALLET }),
+        )
+        .with("*data-api.polymarket.com/v2/trades*", |request: &Request| {
+            let url = request.url().to_string();
+            if url.contains("cursor=cursor-page-2") {
+                json!({
+                    "data": [polymarket_trade("Second page?", 1796992000)],
+                    "pagination": {"limit": 100, "offset": 1, "has_more": false, "next_cursor": null}
+                })
+            } else {
+                json!({
+                    "data": [polymarket_trade("First page?", 1796993000)],
+                    "pagination": {"limit": 100, "offset": 0, "has_more": true, "next_cursor": "cursor-page-2"}
+                })
+            }
+        })
+        .with("*api.hyperliquid.xyz/info*", hyperliquid)
+        .prevent_stray_requests();
+
+    app.get(format!("/trades?address={DEFAULT_WALLET}"))
+        .await
+        .assert_inertia()
+        .component("Terminal/Trades")
+        .has_count("trades", 3)
+        .etc();
+
+    http.assert_sent(|request| request.url().to_string().contains("cursor=cursor-page-2"));
+}
+
+#[laravel::test]
+async fn trades_page_falls_back_to_input_address_when_profile_lookup_fails(app: Application) {
+    let http = client::fake()
+        .with("*gamma-api.polymarket.com/events*", gamma_events())
+        .with(
+            "*gamma-api.polymarket.com/public-profile*",
+            client::response().status(404).json(json!({ "error": "not found" })),
+        )
+        .with("*data-api.polymarket.com/v2/trades*", |request: &Request| {
+            let data = if request.url().to_string().contains(&format!("user={DEFAULT_WALLET}")) {
+                vec![polymarket_trade("Arsenal vs Chelsea?", 1796993000)]
+            } else {
+                vec![]
+            };
+            json!({
+                "data": data,
+                "pagination": {"limit": 100, "offset": 0, "has_more": false, "next_cursor": null}
+            })
+        })
+        .with("*api.hyperliquid.xyz/info*", hyperliquid)
+        .prevent_stray_requests();
+
+    app.get(format!("/trades?address={DEFAULT_WALLET}"))
+        .await
+        .assert_inertia()
+        .component("Terminal/Trades")
+        .has_count("trades", 2)
+        .etc();
+
+    http.assert_not_sent(|request| request.url().to_string().contains(&format!("user={PROXY_WALLET}")));
+}
+
+#[laravel::test]
 async fn trade_page_selects_market_and_loads_initial_book(app: Application) {
     let _http = fake_client();
     app.get("/trade?venue=hip4&market=822&outcome=%23661000")
@@ -156,9 +259,21 @@ async fn unknown_venue_orderbook_is_not_found(app: Application) {
         .assert_not_found();
 }
 
+fn polymarket_trade(title: &str, timestamp: i64) -> serde_json::Value {
+    json!({
+        "condition_id": "0xabc", "token_id": "111", "title": title,
+        "outcome": "Arsenal", "side": "BUY", "price": 0.5, "size": 10.0,
+        "timestamp": timestamp, "transaction_hash": "0xpmtx"
+    })
+}
+
 fn fake_client() -> impl Sized {
     client::fake()
         .with("*gamma-api.polymarket.com/events*", gamma_events())
+        .with(
+            "*gamma-api.polymarket.com/public-profile*",
+            json!({ "proxyWallet": PROXY_WALLET }),
+        )
         .with(
             "*clob.polymarket.com/book*",
             json!({

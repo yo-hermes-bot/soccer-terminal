@@ -2,7 +2,7 @@ use laravel::http::client;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Fut, Venue, VenueError, as_f64, ensure_valid_address};
+use super::{Fut, Venue, VenueError, as_f64, ensure_valid_address, is_valid_address};
 use crate::config::services::Terminal;
 use crate::venues::types::{Level, Market, MarketOutcome, OrderBook, Position, Trade};
 
@@ -107,6 +107,24 @@ fn parse_book(value: &Value, outcome_id: &str) -> OrderBook {
     }
 }
 
+async fn proxy_wallet(address: &str) -> String {
+    let cfg = config();
+    match get_json(
+        &cfg.polymarket_gamma_url,
+        "/public-profile",
+        json!({ "address": address }),
+    )
+    .await
+    {
+        Ok(profile) => profile["proxyWallet"]
+            .as_str()
+            .filter(|wallet| is_valid_address(wallet))
+            .map(str::to_string)
+            .unwrap_or_else(|| address.to_string()),
+        Err(_) => address.to_string(),
+    }
+}
+
 async fn soccer_token_ids() -> std::collections::HashSet<String> {
     let cfg = config();
     match get_json(
@@ -154,11 +172,12 @@ impl Venue for Polymarket {
         Box::pin(async move {
             let address = ensure_valid_address(address)?;
             let cfg = config();
+            let user = proxy_wallet(address).await;
             let soccer = soccer_token_ids().await;
             let page = get_json(
                 &cfg.polymarket_data_url,
                 "/v2/positions",
-                json!({ "user": address, "limit": 100 }),
+                json!({ "user": user, "limit": 100 }),
             )
             .await?;
             Ok(page["data"]
@@ -186,17 +205,39 @@ impl Venue for Polymarket {
         Box::pin(async move {
             let address = ensure_valid_address(address)?;
             let cfg = config();
+            let user = proxy_wallet(address).await;
             let soccer = soccer_token_ids().await;
-            let page = get_json(
-                &cfg.polymarket_data_url,
-                "/v2/trades",
-                json!({ "user": address, "limit": 100 }),
-            )
-            .await?;
-            Ok(page["data"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
+            let mut rows = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                // Data API defaults to taker-only, dropping maker fills (live: 45 rows with false vs 41 default)...
+                let mut query = json!({ "user": &user, "limit": 100, "taker_only": false });
+                if let Some(cursor) = &cursor {
+                    query["cursor"] = json!(cursor);
+                }
+                let page = get_json(&cfg.polymarket_data_url, "/v2/trades", query).await?;
+                let data = page["data"].as_array().cloned().unwrap_or_default();
+                if data.is_empty() {
+                    break;
+                }
+                rows.extend(data);
+                if rows.len() >= 500 {
+                    rows.truncate(500);
+                    break;
+                }
+                let pagination = &page["pagination"];
+                if pagination["has_more"] != true {
+                    break;
+                }
+                let Some(next) = pagination["next_cursor"].as_str().filter(|c| !c.is_empty()) else {
+                    break;
+                };
+                if cursor.as_deref() == Some(next) {
+                    break;
+                }
+                cursor = Some(next.to_string());
+            }
+            Ok(rows
                 .iter()
                 .map(|t| Trade {
                     venue: "polymarket".into(),
