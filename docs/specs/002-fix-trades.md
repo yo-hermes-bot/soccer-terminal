@@ -39,13 +39,21 @@ Acceptance (default wallet `0xD05A…51c1`, live):
   - Skip fills with `dir == "Settlement"`.
   - `settledOutcome` null/error → keep current fallback behaviour for that outcome only.
   - Tests: unit coverage for settled-label derivation + sport matcher variants (`Soccer`, `football/soccer`, `Football`); feature test counts only non-settlement outcome fills.
-- [ ] T4 Frontend + docs truthfulness — commit: _pending_
+- [x] T4 Frontend + docs truthfulness — commit: `7826467`
   - `TradesTable`: keep default soccer ON (backend now classifies correctly). Show counts (`N soccer · M total`) so an empty filter result is explainable. No other UI change.
   - Update `docs/specs/001-soccer-terminal.md` "Verified live-API facts" + ADR 001 consequence line that settled fills are unclassifiable — superseded by ADR 002.
-- [ ] T5 Verification + PR — commit: _pending_
+- [x] T5 Verification + PR — commit: _see Verification below_
   - `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, `npm run types:check`, `npm run build` all pass.
   - Live smoke: run server, `GET /trades` for default wallet; record counts (PM/HIP-4 rows, soccer-flagged rows, bare-title rows) in this spec.
   - Push branch, open stacked PR against `spec/001-soccer-terminal` base, `Fixes #2`. Never merge to `main`.
+
+## Verification (2026-12-11)
+
+- `cargo test` — 31 passed (14 unit, 16 feature, 1 api); `cargo clippy --all-targets` clean; `cargo fmt --check` clean.
+- `npm run types:check`, `npm run build` — pass. (`npm run check` fails only on pre-existing `.opencode/opencode.jsonc` formatting.)
+- Live `/trades` smoke (default wallet, Inertia props): **80 trades — Polymarket 45, HIP-4 35; all 80 `isSoccer=true`; 0 bare `HIP-4 outcome #…` titles; `venueErrors=[]`.** HIP-4 titles incl. `Aston Villa v Everton`, `Brentford v Arsenal`, `England v Spain` (settled enrichment); PM rows incl. taker+maker fills (45 with `taker_only=false` vs 41 default). HIP-4 count reconciles: 51 `#` fills − 16 `Settlement` fills = 35.
+- Post-smoke fixup `055803a`: participant-less HIP-4 questions (tournament winner) titled by competition instead of `? v ?` — unit-tested; counts unchanged.
+- Known cost: first `/trades` load ~11–17s live (sequential per-event/per-outcome enrichment lookups, capped at 50 each). Not parallelized in this PR (no `futures` dep); caching/parallel lookup is the follow-up if it hurts (see ADR 002).
 
 ## Non-goals
 
