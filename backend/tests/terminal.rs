@@ -336,6 +336,62 @@ async fn trades_page_keeps_closed_trade_unflagged_when_gamma_slug_lookup_fails(a
 }
 
 #[laravel::test]
+async fn trades_page_skips_settlement_fills_and_enriches_settled_outcomes(app: Application) {
+    let http = client::fake()
+        .with("*gamma-api.polymarket.com/events*", gamma_events())
+        .with(
+            "*gamma-api.polymarket.com/public-profile*",
+            json!({ "proxyWallet": PROXY_WALLET }),
+        )
+        .with(
+            "*data-api.polymarket.com/v2/trades*",
+            json!({
+                "data": [polymarket_trade("Arsenal vs Chelsea?", 1796992000)],
+                "pagination": {"limit": 100, "offset": 0, "has_more": false, "next_cursor": null}
+            }),
+        )
+        .with("*api.hyperliquid.xyz/info*", |request: &Request| {
+            match request.data()["type"].as_str().unwrap_or_default() {
+                "userFills" => json!([
+                    {"coin": "#661000", "dir": "Open Long", "px": "0.24", "sz": "12.5", "side": "B", "time": 1796993000000i64, "hash": "0xactive"},
+                    {"coin": "#518620", "dir": "Open Long", "px": "0.55", "sz": "10", "side": "B", "time": 1796993200000i64, "hash": "0xsettled"},
+                    {"coin": "#518621", "dir": "Settlement", "px": "0", "sz": "10", "side": "A", "time": 1796993300000i64, "hash": "0xsettlementno"},
+                    {"coin": "#661001", "dir": "Settlement", "px": "1", "sz": "12.5", "side": "A", "time": 1796993400000i64, "hash": "0xsettlementyes"}
+                ]),
+                "settledOutcome" => json!({
+                    "spec": {"description": "participant:Everton", "sideSpecs": [{"name": "Yes"}, {"name": "No"}]},
+                    "question": {
+                        "name": "template:sportsContestResult",
+                        "description": "competition:English Premier League|participantA:Aston Villa|participantB:Everton|sport:Soccer"
+                    }
+                }),
+                _ => hyperliquid(request),
+            }
+        })
+        .prevent_stray_requests();
+
+    app.get(format!("/trades?address={DEFAULT_WALLET}"))
+        .await
+        .assert_inertia()
+        .component("Terminal/Trades")
+        .has_count("trades", 3)
+        .has_count("venueErrors", 0)
+        .first("trades", |trade| {
+            trade
+                .equals("venue", "hip4")
+                .equals("title", "Aston Villa v Everton")
+                .equals("outcome", "Everton")
+                .equals("isSoccer", true)
+                .etc()
+        })
+        .etc();
+
+    http.assert_sent(|request| {
+        request.data()["type"].as_str() == Some("settledOutcome") && request.data()["outcome"].as_u64() == Some(51862)
+    });
+}
+
+#[laravel::test]
 async fn positions_page_flags_closed_soccer_markets_via_event_slug(app: Application) {
     let _http = client::fake()
         .with("*gamma-api.polymarket.com/events*", |request: &Request| {
