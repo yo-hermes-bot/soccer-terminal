@@ -1,0 +1,54 @@
+# Dev ports (only these two are exposed outside the container):
+#   backend  http://localhost:8080  (SERVER_PORT in .env) — entry point, serves Inertia pages + API
+#   frontend http://localhost:4321 (vite.config.ts)       — dev assets/HMR only, not a standalone entry
+
+default:
+    @just --list
+
+# Copy .env.example to .env and generate APP_KEY (first run only)
+setup:
+    @test -f .env || cp .env.example .env
+    @grep -q '^APP_KEY=.\+' .env || cargo run --quiet -- key:generate
+    @echo "ready: backend http://localhost:8080 · frontend assets http://localhost:4321"
+
+# Full dev environment: backend + queue + vite (HMR)
+dev:
+    npm run dev
+
+# Backend only (http://localhost:8080, auto-reloads via nodemon)
+server:
+    npm run dev:server
+
+# Queue worker only
+queue:
+    npm run dev:queue
+
+# Frontend dev server only (http://localhost:4321, assets/HMR for the backend page)
+vite:
+    npm run dev:vite
+
+# Production frontend build (served by the backend on :8080)
+build:
+    npm run build
+
+# Production backend binary
+release:
+    cargo build --release
+
+# Rust tests + frontend typecheck
+test:
+    cargo test
+    npm run types:check
+
+# Format + lint everything
+check:
+    cargo fmt --check
+    cargo clippy --all-targets
+    npm run check
+
+# List routes
+routes:
+    cargo run --quiet -- route:list
+
+migrate:
+    cargo run --quiet -- migrate
