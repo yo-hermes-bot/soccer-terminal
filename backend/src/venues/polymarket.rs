@@ -125,6 +125,57 @@ async fn proxy_wallet(address: &str) -> String {
     }
 }
 
+fn events_are_soccer(events: &Value) -> bool {
+    let events = match events.as_array() {
+        Some(events) => events.clone(),
+        None => vec![events.clone()],
+    };
+    events.iter().any(|event| {
+        event["tags"].as_array().is_some_and(|tags| {
+            tags.iter().any(|tag| {
+                tag["slug"]
+                    .as_str()
+                    .is_some_and(|slug| slug.to_lowercase().contains("soccer"))
+            })
+        })
+    })
+}
+
+async fn soccer_event_slugs(
+    rows: &[Value],
+    soccer_tokens: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let mut slugs: Vec<String> = Vec::new();
+    for row in rows {
+        if soccer_tokens.contains(row["token_id"].as_str().unwrap_or_default()) {
+            continue;
+        }
+        let slug = row["event_slug"].as_str().unwrap_or_default();
+        if !slug.is_empty() && !slugs.iter().any(|known| known == slug) {
+            slugs.push(slug.to_string());
+        }
+    }
+    let cfg = config();
+    let mut soccer = std::collections::HashSet::new();
+    for slug in slugs.iter().take(50) {
+        if let Ok(events) = get_json(&cfg.polymarket_gamma_url, "/events", json!({ "slug": slug })).await
+            && events_are_soccer(&events)
+        {
+            soccer.insert(slug.clone());
+        }
+    }
+    soccer
+}
+
+fn row_is_soccer(
+    row: &Value,
+    soccer_tokens: &std::collections::HashSet<String>,
+    soccer_slugs: &std::collections::HashSet<String>,
+) -> bool {
+    soccer_tokens.contains(row["token_id"].as_str().unwrap_or_default())
+        || soccer_slugs.contains(row["event_slug"].as_str().unwrap_or_default())
+}
+
 async fn soccer_token_ids() -> std::collections::HashSet<String> {
     let cfg = config();
     match get_json(
@@ -180,10 +231,9 @@ impl Venue for Polymarket {
                 json!({ "user": user, "limit": 100 }),
             )
             .await?;
-            Ok(page["data"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
+            let rows = page["data"].as_array().cloned().unwrap_or_default();
+            let soccer_slugs = soccer_event_slugs(&rows, &soccer).await;
+            Ok(rows
                 .iter()
                 .map(|p| Position {
                     venue: "polymarket".into(),
@@ -195,7 +245,7 @@ impl Venue for Polymarket {
                     current_price: as_f64(&p["current_price"]),
                     value: as_f64(&p["current_value"]),
                     pnl: as_f64(&p["total_pnl"]),
-                    is_soccer: soccer.contains(p["token_id"].as_str().unwrap_or_default()),
+                    is_soccer: row_is_soccer(p, &soccer, &soccer_slugs),
                 })
                 .collect())
         })
@@ -237,6 +287,7 @@ impl Venue for Polymarket {
                 }
                 cursor = Some(next.to_string());
             }
+            let soccer_slugs = soccer_event_slugs(&rows, &soccer).await;
             Ok(rows
                 .iter()
                 .map(|t| Trade {
@@ -248,7 +299,7 @@ impl Venue for Polymarket {
                     size: as_f64(&t["size"]).unwrap_or(0.0),
                     timestamp_ms: t["timestamp"].as_i64().unwrap_or(0) * 1000,
                     tx_hash: t["transaction_hash"].as_str().map(str::to_string),
-                    is_soccer: soccer.contains(t["token_id"].as_str().unwrap_or_default()),
+                    is_soccer: row_is_soccer(t, &soccer, &soccer_slugs),
                 })
                 .collect())
         })
@@ -276,6 +327,21 @@ mod tests {
         assert_eq!(markets[0].competition.as_deref(), Some("Premier League"));
         assert_eq!(markets[0].outcomes[1].label, "Draw");
         assert_eq!(markets[0].outcomes[1].price, Some(0.3));
+    }
+
+    #[test]
+    fn event_tags_detect_soccer_slug() {
+        let soccer = json!([{
+            "slug": "ars-che-closed",
+            "tags": [{"slug": "soccer", "label": "Soccer"}, {"slug": "epl", "label": "Premier League"}]
+        }]);
+        let other = json!([{
+            "slug": "nba-finals",
+            "tags": [{"slug": "basketball", "label": "Basketball"}]
+        }]);
+        assert!(events_are_soccer(&soccer));
+        assert!(!events_are_soccer(&other));
+        assert!(!events_are_soccer(&json!([])));
     }
 
     #[test]
