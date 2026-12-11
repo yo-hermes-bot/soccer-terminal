@@ -59,19 +59,12 @@ fn parse_markets(events: &Value) -> Vec<Market> {
             }
             markets.push(Market {
                 venue: "polymarket".into(),
-                id: market["conditionId"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-                title: market["question"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
+                id: market["conditionId"].as_str().unwrap_or_default().to_string(),
+                title: market["question"].as_str().unwrap_or_default().to_string(),
                 competition: competition.clone(),
                 ends_at: market["endDate"].as_str().map(str::to_string),
                 volume: as_f64(&market["volumeNum"]).or_else(|| as_f64(&market["volume"])),
-                liquidity: as_f64(&market["liquidityNum"])
-                    .or_else(|| as_f64(&market["liquidity"])),
+                liquidity: as_f64(&market["liquidityNum"]).or_else(|| as_f64(&market["liquidity"])),
                 outcomes,
             });
         }
@@ -149,12 +142,7 @@ impl Venue for Polymarket {
     fn order_book<'a>(&'a self, outcome_id: &'a str) -> Fut<'a, OrderBook> {
         Box::pin(async move {
             let cfg = config();
-            let book = get_json(
-                &cfg.polymarket_clob_url,
-                "/book",
-                json!({ "token_id": outcome_id }),
-            )
-            .await?;
+            let book = get_json(&cfg.polymarket_clob_url, "/book", json!({ "token_id": outcome_id })).await?;
             Ok(parse_book(&book, outcome_id))
         })
     }

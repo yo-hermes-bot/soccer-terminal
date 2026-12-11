@@ -47,9 +47,7 @@ pub fn all() -> Vec<Box<dyn Venue>> {
 }
 
 pub fn is_valid_address(address: &str) -> bool {
-    address.len() == 42
-        && address.starts_with("0x")
-        && address[2..].chars().all(|c| c.is_ascii_hexdigit())
+    address.len() == 42 && address.starts_with("0x") && address[2..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 pub fn ensure_valid_address(address: &str) -> Result<&str, VenueError> {
@@ -62,9 +60,7 @@ pub fn ensure_valid_address(address: &str) -> Result<&str, VenueError> {
 
 /// Venue numbers arrive as JSON numbers or strings depending on the API.
 pub(crate) fn as_f64(value: &serde_json::Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
+    value.as_f64().or_else(|| value.as_str().and_then(|s| s.parse().ok()))
 }
 
 #[cfg(test)]

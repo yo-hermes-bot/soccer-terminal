@@ -17,11 +17,7 @@ pub struct TerminalQuery {
 }
 
 pub fn resolve_address(query: &TerminalQuery, terminal: &Terminal) -> String {
-    match query
-        .address
-        .as_deref()
-        .filter(|a| venues::is_valid_address(a))
-    {
+    match query.address.as_deref().filter(|a| venues::is_valid_address(a)) {
         Some(address) => address.to_string(),
         None => terminal.default_wallet.clone(),
     }
@@ -66,6 +62,6 @@ pub async fn collect_trades(address: &str) -> (Vec<Trade>, Vec<String>) {
             Err(error) => errors.push(format!("{}: {error}", venue.id())),
         }
     }
-    trades.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+    trades.sort_by_key(|trade| std::cmp::Reverse(trade.timestamp_ms));
     (trades, errors)
 }

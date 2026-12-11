@@ -123,7 +123,10 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
             .filter_map(|id| id.as_u64())
             .map(|id| {
                 grouped.insert(id);
-                let label = outcomes.get(&id).map(outcome_label).unwrap_or_else(|| format!("Outcome {id}"));
+                let label = outcomes
+                    .get(&id)
+                    .map(outcome_label)
+                    .unwrap_or_else(|| format!("Outcome {id}"));
                 soccer_outcomes.insert(id);
                 labels.insert(id, (title.clone(), label.clone(), "No".into()));
                 NamedOutcome { id, label }
@@ -171,10 +174,22 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
                 .as_str()
                 .unwrap_or_default()
                 .trim_start_matches("template:")
-                .replace("{shortNameA}", fields.get("shortNameA").map(String::as_str).unwrap_or(""))
-                .replace("{shortNameB}", fields.get("shortNameB").map(String::as_str).unwrap_or(""))
-                .replace("{participantA}", fields.get("participantA").map(String::as_str).unwrap_or(""))
-                .replace("{participantB}", fields.get("participantB").map(String::as_str).unwrap_or(""))
+                .replace(
+                    "{shortNameA}",
+                    fields.get("shortNameA").map(String::as_str).unwrap_or(""),
+                )
+                .replace(
+                    "{shortNameB}",
+                    fields.get("shortNameB").map(String::as_str).unwrap_or(""),
+                )
+                .replace(
+                    "{participantA}",
+                    fields.get("participantA").map(String::as_str).unwrap_or(""),
+                )
+                .replace(
+                    "{participantB}",
+                    fields.get("participantB").map(String::as_str).unwrap_or(""),
+                )
                 .if_empty_then(fallback_key, &fields)
         };
         let label0 = side_label(0, "participantA");
@@ -190,13 +205,25 @@ fn build_index(meta: &Value, prices: &HashMap<String, f64>) -> SoccerIndex {
             volume: None,
             liquidity: None,
             outcomes: vec![
-                MarketOutcome { id: coin_for(id, 0), label: label0, price: prices.get(&coin_for(id, 0)).copied() },
-                MarketOutcome { id: coin_for(id, 1), label: label1, price: prices.get(&coin_for(id, 1)).copied() },
+                MarketOutcome {
+                    id: coin_for(id, 0),
+                    label: label0,
+                    price: prices.get(&coin_for(id, 0)).copied(),
+                },
+                MarketOutcome {
+                    id: coin_for(id, 1),
+                    label: label1,
+                    price: prices.get(&coin_for(id, 1)).copied(),
+                },
             ],
         });
     }
 
-    SoccerIndex { markets, labels, soccer_outcomes }
+    SoccerIndex {
+        markets,
+        labels,
+        soccer_outcomes,
+    }
 }
 
 trait IfEmptyThen {
@@ -288,7 +315,9 @@ impl Venue for Hip4 {
             let mut positions = Vec::new();
             for balance in state["balances"].as_array().cloned().unwrap_or_default() {
                 let coin = balance["coin"].as_str().unwrap_or_default();
-                let Some((outcome, side)) = decode_coin(coin) else { continue };
+                let Some((outcome, side)) = decode_coin(coin) else {
+                    continue;
+                };
                 let size = as_f64(&balance["total"]).unwrap_or(0.0);
                 if size <= 0.0 {
                     continue;
@@ -324,7 +353,9 @@ impl Venue for Hip4 {
             let mut trades = Vec::new();
             for fill in fills.as_array().cloned().unwrap_or_default() {
                 let coin = fill["coin"].as_str().unwrap_or_default();
-                let Some((outcome, side)) = decode_coin(coin) else { continue };
+                let Some((outcome, side)) = decode_coin(coin) else {
+                    continue;
+                };
                 let (title, label0, label1) = index
                     .labels
                     .get(&outcome)
@@ -334,7 +365,12 @@ impl Venue for Hip4 {
                     venue: "hip4".into(),
                     title,
                     outcome: if side == 0 { label0 } else { label1 },
-                    side: if fill["side"].as_str() == Some("B") { "buy" } else { "sell" }.into(),
+                    side: if fill["side"].as_str() == Some("B") {
+                        "buy"
+                    } else {
+                        "sell"
+                    }
+                    .into(),
                     price: as_f64(&fill["px"]),
                     size: as_f64(&fill["sz"]).unwrap_or(0.0),
                     timestamp_ms: fill["time"].as_i64().unwrap_or(0),
