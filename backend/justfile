@@ -1,3 +1,7 @@
+# WARNING: `uvx just` installs an unrelated Python package (dateutil error).
+# Install real just: cargo install just | brew install just | https://github.com/casey/just/releases
+# No just handy? `make <target>` mirrors every recipe below.
+#
 # Dev ports (only these two are exposed outside the container):
 #   backend  http://localhost:8080  (SERVER_PORT in .env) — entry point, serves Inertia pages + API
 #   frontend http://localhost:4321 (vite.config.ts)       — dev assets/HMR only, not a standalone entry
