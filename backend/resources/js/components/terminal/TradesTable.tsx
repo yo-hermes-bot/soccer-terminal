@@ -34,19 +34,25 @@ function sideClass(side: string): string {
 
 export default function TradesTable({ trades }: Props) {
     const [soccerOnly, setSoccerOnly] = useState(true);
+    const soccerCount = trades.filter((trade) => trade.isSoccer).length;
     const visible = trades.filter((trade) => !soccerOnly || trade.isSoccer);
 
     return (
         <section className="space-y-3">
-            <label className="flex items-center gap-2 text-sm text-zinc-300">
-                <input
-                    type="checkbox"
-                    checked={soccerOnly}
-                    onChange={(event) => setSoccerOnly(event.target.checked)}
-                    className="size-4 rounded border-zinc-700 bg-zinc-950 accent-green-500"
-                />
-                Soccer only
-            </label>
+            <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-sm text-zinc-300">
+                    <input
+                        type="checkbox"
+                        checked={soccerOnly}
+                        onChange={(event) => setSoccerOnly(event.target.checked)}
+                        className="size-4 rounded border-zinc-700 bg-zinc-950 accent-green-500"
+                    />
+                    Soccer only
+                </label>
+                <span className="text-sm text-zinc-500">
+                    {soccerCount} soccer · {trades.length} total
+                </span>
+            </div>
 
             {visible.length === 0 ? (
                 <div className="rounded border border-zinc-800 bg-zinc-900 px-4 py-8 text-center text-sm text-zinc-400">
