@@ -1,0 +1,62 @@
+# 001 — Soccer terminal (Polymarket + HIP-4)
+
+Status: in progress · Branch: `spec/001-soccer-terminal`
+
+## Goal
+
+Simple read-only web terminal:
+
+1. Historical trades for a wallet
+2. Current positions for a wallet
+3. Trading page with live (polled) order book per outcome
+4. Connect wallet (injected `window.ethereum`) + paste-address fallback
+
+Scope: **soccer markets only** on Polymarket and HIP-4 (Hyperliquid outcomes).
+Default wallet: `0xD05A1A9E7a0Db557e45803E76449D02e9DAF51c1` (`DEFAULT_WALLET` env).
+
+## Non-goals (v1) — pushback
+
+- **No order placement / signing.** Server-side signing would be custodial key
+  risk; Polymarket CLOB trading and HL `/exchange` both need wallet-signed
+  requests. Trading page shows book + ticket preview only.
+  Refs: https://docs.polymarket.com/trading/overview ·
+  https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint
+- **No WebSocket streaming in v1.** Order book polls REST every 2s.
+  Upgrade path: PM `wss://ws-subscriptions-clob.polymarket.com/ws/market`,
+  HL `wss://api.hyperliquid.xyz/ws` (`l2Book` subscription).
+
+## Verified live-API facts (2026-12-11)
+
+- Polymarket Data API **v1 retired** → use `https://data-api.polymarket.com/v2/...`
+  (`data` + `pagination` envelope). Gamma: `gamma-api.polymarket.com/events?tag_slug=soccer`.
+  CLOB book: `clob.polymarket.com/book?token_id=...`.
+  Sample wallet returns **empty** PM positions/trades on v2 (proxy-wallet keying) —
+  UI must say so, not fake data.
+- HIP-4: `POST api.hyperliquid.xyz/info` `{"type":"outcomeMeta"}` → soccer =
+  `questions[]` whose pipe-description has `sport:Soccer`; named outcomes map to
+  participant labels. Coin encoding `#(10*outcome+side)`, balance token `+<encoding>`.
+  Book: `{"type":"l2Book","coin":"#661000"}`. Positions = `spotClearinghouseState`
+  (`+encoding` balances > 0). History = `userFills`, keep `#` coins only.
+  Settled outcomes drop from `outcomeMeta`, so settled fills cannot be
+  re-classified as soccer — flagged `isSoccer=false` with a UI note (see ADR 001).
+
+## Venue template (adding a venue)
+
+See `docs/venues/README.md`. Each venue = one module implementing the `Venue`
+trait in `src/venues/mod.rs` returning normalized `Market` / `OrderBook` /
+`Position` / `Trade` (`src/venues/types.rs`), registered in `src/venues/mod.rs::by_id`.
+
+## Tasks
+
+- [ ] T1 Venue template: types, trait, registry, address validation
+- [ ] T2 Polymarket venue: Gamma soccer markets, v2 positions/trades, CLOB book
+- [ ] T3 HIP-4 venue: outcomeMeta soccer questions, l2Book, spot positions, userFills
+- [ ] T4 Handlers/routes: `/`, `/trade`, `/positions`, `/trades`, `GET /api/terminal/orderbook`
+- [ ] T5 Frontend: layout, wallet connect, market/orderbook/positions/trades components, polling hook
+- [ ] T6 Tests (unit parsing + feature with HTTP fake) and venue-template docs
+
+## Verification
+
+- `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`
+- `npm run types:check`, `npm run build`
+- Live smoke: server renders `/`, `/trade`, `/positions`, `/trades` with real data
