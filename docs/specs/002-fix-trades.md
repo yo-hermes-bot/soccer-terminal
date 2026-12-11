@@ -33,7 +33,7 @@ Acceptance (default wallet `0xD05A…51c1`, live):
   - Lookup failure for one slug → `isSoccer=false` for those rows (never fail the venue).
   - Shared helper used by both `trades()` and `positions()`.
   - Tests: closed soccer event slug → `isSoccer=true`, non-soccer slug → `false`, Gamma failure → `false` without venue error.
-- [ ] T3 HIP-4 settled-outcome enrichment, sport matcher, settlement-fill filter — commit: _pending_
+- [x] T3 HIP-4 settled-outcome enrichment, sport matcher, settlement-fill filter — commit: `dd0d399`
   - Sport matcher: case-insensitive `contains("soccer") || contains("football")` in both question and standalone-outcome paths of `build_index`.
   - In `trades()`: collect distinct outcome ids from `#` fills missing from index labels; for each (cap 50) call `{"type":"settledOutcome","outcome":<id>}`; build label from `spec.description` (`participant:X` → X; empty + Draw template/`sportsContestDraw` name → `Draw`; else sideSpecs name) and title from `question.description` pipe fields (`participantA v participantB`, fallback `HIP-4 outcome #<id>`); soccer iff sport pipe-field matches matcher.
   - Skip fills with `dir == "Settlement"`.
