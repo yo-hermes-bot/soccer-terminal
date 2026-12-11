@@ -1,6 +1,6 @@
 # 001 — Soccer terminal (Polymarket + HIP-4)
 
-Status: in progress · Branch: `spec/001-soccer-terminal`
+Status: done · Branch: `spec/001-soccer-terminal` · Commits: `845db70`, `c2533cb`
 
 ## Goal
 
@@ -48,15 +48,16 @@ trait in `src/venues/mod.rs` returning normalized `Market` / `OrderBook` /
 
 ## Tasks
 
-- [ ] T1 Venue template: types, trait, registry, address validation
-- [ ] T2 Polymarket venue: Gamma soccer markets, v2 positions/trades, CLOB book
-- [ ] T3 HIP-4 venue: outcomeMeta soccer questions, l2Book, spot positions, userFills
-- [ ] T4 Handlers/routes: `/`, `/trade`, `/positions`, `/trades`, `GET /api/terminal/orderbook`
-- [ ] T5 Frontend: layout, wallet connect, market/orderbook/positions/trades components, polling hook
-- [ ] T6 Tests (unit parsing + feature with HTTP fake) and venue-template docs
+- [x] T1 Venue template: types, trait, registry, address validation — `845db70`
+- [x] T2 Polymarket venue: Gamma soccer markets, v2 positions/trades, CLOB book — `845db70`
+- [x] T3 HIP-4 venue: outcomeMeta soccer questions, l2Book, spot positions, userFills — `845db70`
+- [x] T4 Handlers/routes: `/`, `/trade`, `/positions`, `/trades`, `GET /api/terminal/orderbook` — `845db70`
+- [x] T5 Frontend: layout, wallet connect, market/orderbook/positions/trades components, polling hook — `c2533cb`
+- [x] T6 Tests (unit parsing + feature with HTTP fake) and venue-template docs — `c2533cb`
 
 ## Verification
 
-- `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`
-- `npm run types:check`, `npm run build`
-- Live smoke: server renders `/`, `/trade`, `/positions`, `/trades` with real data
+- `cargo test` — 15 passed (6 unit, 8 feature, 1 api); `cargo clippy --all-targets` clean after fix; `cargo fmt --check` ok
+- `npm run types:check`, `npm run build` — pass (`npm run check` fails only on pre-existing `.opencode/opencode.jsonc` formatting)
+- Live smoke (2026-12-11): `/`, `/trade?venue=hip4&market=822&outcome=%23661000`, `/positions`, `/trades`, and both orderbook APIs returned 200 with real data. Sample wallet: PM positions/trades empty on v2, HL spot holds USDC only → positions page honestly empty; trades page carries real HIP-4 fills.
+- Note: first run needs `cargo run -- key:generate` (Inertia session encryption); markets page is slow (~11s cold) because Gamma `limit=100` events are large — cache/paginate later.
